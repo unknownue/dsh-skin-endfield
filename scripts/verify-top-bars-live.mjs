@@ -109,7 +109,10 @@ const PROBE = `(() => {
     tabs: barTabs.map((t) => ({ text: (t.textContent || '').trim(), selected: t.getAttribute('aria-selected') === 'true',
       afterContent: tabAfter(t).content,
       bottomInk: getComputedStyle(t).boxShadow === 'none' ? 'none' : getComputedStyle(t).boxShadow,
-      icon: getComputedStyle(t, '::after').content === 'none' ? 'none' : 'drawn' })),
+      icon: getComputedStyle(t, '::after').content === 'none' ? 'none' : 'drawn',
+      // The unit's inline padding is what tells the two width states apart (decor 15d-narrow):
+      // 30px left with a mark, or 10px without.
+      unitPadding: getComputedStyle(t).paddingLeft })),
     separators: {
       // A rendered separator reports content "" ; none means the rule was switched off,
       // which is the case for the tab immediately after the plate and for the first tab.
@@ -282,8 +285,13 @@ try {
   // ::after slot now holds the unit icon, and testing its content would confuse the two.
   check(out.tabs.every((t) => t.bottomInk === 'none'),
     `no tab paints an underline on its bottom edge (${JSON.stringify(out.tabs.map((t) => t.bottomInk))})`)
-  check(out.tabs.every((t) => t.icon === 'drawn'),
-    `every unit carries its icon (${JSON.stringify(out.tabs.map((t) => t.icon))})`)
+  // The unit's icon column follows the width treatment (decor 15d-narrow): drawn while the band has
+  // room for the full 46px chrome, absent once it does not. Asserting "drawn" unconditionally made
+  // this check a window-width assertion without saying so; the discriminator is the unit's own
+  // inline padding, read on the same row.
+  const narrowChrome = out.tabs[0]?.unitPadding === '10px'
+  check(out.tabs.length > 0 && out.tabs.every((t) => t.icon === (narrowChrome ? 'none' : 'drawn')),
+    `the icon column follows the width treatment (${narrowChrome ? 'compact' : 'wide'} chrome, icons ${JSON.stringify(out.tabs.map((t) => t.icon))})`)
   check(out.separators.drawn === out.tabs.length - 1,
     `one separator per gap: the current unit is a line, so it no longer suppresses the one after it (${out.separators.drawn} drawn, ${out.separators.suppressed} suppressed, for ${out.tabs.length} labels)`)
   check(out.separators.betweenOnly,

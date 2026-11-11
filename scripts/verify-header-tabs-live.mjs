@@ -18,6 +18,14 @@
  *      edge and the clearance to the controls) are printed.
  *   3. The current unit is marked by that line and by nothing else: no fill, a label that is
  *      legible on the BAND rather than on a plate, and no change in the unit's own height.
+ *   4. The row is ONE LINE at every width (2026-11-11). The shell declares `flex-wrap: wrap` on
+ *      both the '_tabs' wrapper and the tablist, so a band too narrow for the row folded the units
+ *      onto a second line that was painted BELOW the 52px band (the wrapper is an absolute overlay,
+ *      so the band cannot grow to contain it). The check emulates 1100 / 900 / 760px and asserts
+ *      one shared top, every unit inside the band, the 28px height, and -- where the band is short
+ *      enough to be unambiguous -- that the icon column is gone (that is the room the row needed).
+ *      The offline half of the same proof is scripts/probe-tabs-narrow.mjs, which reproduces the
+ *      shell's header from its own CSS and prints the row at twelve widths.
  *
  * A gap assertion between each mark and its label was attempted and REMOVED -- the measured gap
  * is ~4px here and no thresholding of anti-aliased 12px text against a rotated diamond made it
@@ -40,7 +48,7 @@ const GEOMETRY = `(() => {
   return {
     scale: window.devicePixelRatio || 1,
     row: list ? (() => { const r = list.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.right } })() : null,
-    header: (() => { const h = document.querySelector('header'); if (!h) return null; const r = h.getBoundingClientRect(); return { left: r.left, width: r.width, right: r.right } })(),
+    header: (() => { const h = document.querySelector('header'); if (!h) return null; const r = h.getBoundingClientRect(); return { left: r.left, width: r.width, right: r.right, top: r.top, bottom: r.bottom, height: r.height } })(),
     // Where the bar's own right-hand controls begin. This is the edge the row has to clear, and
     // it is read rather than assumed because it is a property of the bar, not of the row.
     // Scoped to the shell's declared control cluster (headerUtilities / headerCorner): after shell
@@ -65,6 +73,10 @@ const GEOMETRY = `(() => {
         borderTopWidth: cs.borderTopWidth, borderTopStyle: cs.borderTopStyle, borderTopColor: cs.borderTopColor,
         markLeft: getComputedStyle(tab, '::after').left,
         markWidth: getComputedStyle(tab, '::after').width,
+        // The narrow treatment (decor 15d-narrow) generates NO mark; the wide one generates a 0x0
+        // box with a border (the diamond). 'none' is the only value that means "no box at all".
+        markContent: getComputedStyle(tab, '::after').content,
+        whiteSpace: cs.whiteSpace,
       }
     }),
     accent: getComputedStyle(document.body).getPropertyValue('--dsw-alias-state-business-primary').trim(),
@@ -150,6 +162,11 @@ try {
       `and clears the bar's right-hand controls by ${clearance === null ? 'n/a' : `${Math.round(clearance)}px`} (want >= 8; negative means the row is under them)`)
     check(geometry.row !== null && geometry.row.left + geometry.row.width / 2 > geometry.header.left + geometry.header.width / 2 + 100,
       `and is not centred on the bar: row centre ${geometry.row === null ? 'n/a' : Math.round(geometry.row.left + geometry.row.width / 2)} vs bar centre ${Math.round(geometry.header.left + geometry.header.width / 2)}`)
+    // The wide state keeps its marks. The narrow treatment (decor 15d-narrow) is a container query
+    // on the band, and this is the assertion that it does not leak upward: the initial window is
+    // 1600px wide, so even with the sidebar out the wrapper is well past the 925px break point.
+    check(geometry.tabs.every((t) => t.markContent !== 'none'),
+      `at this width the units keep their icon column (mark content: ${geometry.tabs.map((t) => t.markContent).join(', ')})`)
 
     // The clearance has to survive a narrower window, and it does because the offset is taken from
     // the bar's right edge: both edges move with the window. Emulated rather than reasoned about.
@@ -161,6 +178,50 @@ try {
     const narrowClearance = narrow.row === null || narrow.controlsLeft === null ? null : narrow.controlsLeft - narrow.row.right
     check(narrowClearance !== null && clearance !== null && Math.abs(narrowClearance - clearance) <= 2,
       `and that clearance is the same at 1100px (${narrowClearance === null ? 'n/a' : Math.round(narrowClearance)}px against ${clearance === null ? 'n/a' : Math.round(clearance)}px)`)
+
+    // 3. ONE LINE AT EVERY WIDTH (2026-11-11). This is the defect this layer exists for now: the
+    // shell declares 'flex-wrap: wrap' on both the '_tabs' wrapper and the tablist, so a band too
+    // narrow for the row folded the units onto a second line -- and because the wrapper is an
+    // absolute overlay that the 52px band cannot grow to contain, that line was painted BELOW the
+    // band, over the transcript (measured on a 900px band before the fix: CHAT / TRAJECTORY on one
+    // line, FILES / TASKS / PAPERS on the next). The skin now keeps the row on one line and drops
+    // the units' icon column when the band is short (decor 15d-narrow).
+    //
+    // What is asserted, and why each one is the real invariant rather than a proxy:
+    //   - every unit shares ONE top: the direct definition of "one line" (a wrapped row reports two
+    //     or more distinct tops, one per line);
+    //   - every unit box stays INSIDE the band: a wrapped row still reports "one line per unit", so
+    //     the wrapping is only visible as content that left the 52px band;
+    //   - the icon column is GONE at these widths: the skin's narrow treatment is what buys the row
+    //     its room, and losing it silently is how the labels would start ellipsizing again;
+    //   - the units keep their 28px height (the band contract from 15d) so the row cannot have
+    //     grown taller to fit two lines inside the band.
+    // The narrow treatment is a container query on the wrapper (band minus the reserved right
+    // cluster), so it engages at a window width that depends on the sidebar: the widths below are
+    // emulated, and the assertions hold for either sidebar state because 900px already leaves the
+    // wrapper under the 925px break point.
+    for (const width of [1100, 900, 760]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false })
+      await sleep(700)
+      const narrowAt = await cdp.evalIn(GEOMETRY)
+      const tops = [...new Set(narrowAt.tabs.map((t) => Math.round(t.top)))]
+      const insideBand = narrowAt.header === null ? false
+        : narrowAt.tabs.every((t) => t.top >= narrowAt.header.top - 0.5 && t.top + t.height <= narrowAt.header.bottom + 0.5)
+      const marksGone = narrowAt.tabs.every((t) => t.markContent === 'none')
+      const heights = [...new Set(narrowAt.tabs.map((t) => Math.round(t.height)))]
+      check(narrowAt.tabs.length > 0 && tops.length === 1,
+        `at ${width}px the units stay on one line (${narrowAt.tabs.length} units, tops ${tops.join('/') || 'n/a'})`)
+      check(insideBand,
+        `and inside the band: ${narrowAt.tabs.length > 0 ? `${Math.round(narrowAt.tabs[0].top)}..${Math.round(narrowAt.tabs[0].top + narrowAt.tabs[0].height)} in ${narrowAt.header === null ? 'n/a' : `${Math.round(narrowAt.header.top)}..${Math.round(narrowAt.header.bottom)}`}` : 'n/a'}`)
+      check(heights.length === 1 && heights[0] === 28,
+        `and keep the 28px unit height (${heights.join('/')})`)
+      if (width <= 900) {
+        check(marksGone,
+          `and the icon column is gone, which is what buys the room (mark content: ${narrowAt.tabs.map((t) => t.markContent).join(', ')})`)
+      }
+    }
+    await cdp.send('Emulation.clearDeviceMetricsOverride')
+    await sleep(500)
 
 
     console.log('')

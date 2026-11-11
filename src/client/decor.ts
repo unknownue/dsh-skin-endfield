@@ -934,19 +934,38 @@ body header[class*='_header'] {
    the title underneath stays clickable. The wrapper is right-aligned: the 'viewsMoreAnchor' chip
    rides along after the units, and the reserved right padding is the air the band's own control
    cluster needs (measured: cluster starts at 1457, band content box ends at 1556 -> 99px reserved
-   for it + 16px of air = 115px). */
+   for it + 16px of air = 115px).
+
+   NO WRAP, EVER (2026-11-11). The shell declares 'flex-wrap: wrap' on this wrapper AND on the
+   tablist inside it, and the skin had never overridden either. That is invisible while the row fits
+   in the space the cap in 15d leaves it, and becomes the reported defect the moment it does not:
+   the units fold onto a second line that is painted BELOW the 52px band (the wrapper is an
+   absolute overlay, so the band cannot grow to contain it) -- measured on a 900px band: CHAT /
+   TRAJECTORY on one line, FILES / TASKS / PAPERS on a second one hanging over the transcript.
+   The row is a navigation strip; it keeps one line at every width and yields width elsewhere
+   (see 15d's cap floor and 15d-narrow below).
+
+   The wrapper is also the CONTAINER the narrow-window rules query: it is the element whose inline
+   size IS the space the unit row has (band minus the reserved right cluster), which is the quantity
+   the units actually compete for -- a viewport media query would be wrong the moment the sidebar
+   collapses or the right pane opens. 'container-type' is safe on this element specifically: it is an
+   absolutely positioned overlay with a definite size ('inset: 0'), so inline-size containment cannot
+   change its own width, and everything it contains is either flex content or absolutely positioned
+   marks. */
 body header[class*='_header'] [class*='_tabs'] {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: nowrap;
   gap: 0;
   width: auto;
   margin: 0;
   padding: 0 115px 0 0;
   pointer-events: none;
   z-index: 2;
+  container-type: inline-size;
 }
 body header[class*='_header'] [class*='_tabs'] > * {
   pointer-events: auto;
@@ -1187,8 +1206,27 @@ body header[class*='_header'] [role='tablist'] {
      it was 355px -- narrower than the row's natural 472px, which made the row WRAP and the tabs
      vanish for the wrong reason. Reserving 220px per side measures the space the title and the
      controls actually occupy. Kept through the right-alignment change: with the row anchored to
-     the right, this reservation is what still stops it growing across the title. */
-  max-width: calc(100% - 440px);
+     the right, this reservation is what still stops it growing across the title.
+
+     THE FLOOR (2026-11-11). A flat '100% - 440px' reserve is measured at the shipped band widths
+     (1304-1584), and below them it is the ONLY thing that binds -- the band is not actually out of
+     room, the cap just keeps taking 440px. Measured with the shell's own row (472px for the five
+     shipped units, scripts/probe-tabs-narrow.mjs): the cap starts squeezing at band 1075 and
+     reaches zero at band 603, i.e. it takes more width than the title itself is allowed
+     ('titleCluster' is capped at '100% - 496px'). So the reserve gets a floor: the row may keep
+     347px even when the band is small, and only gives it up when the band cannot host it at all
+     ('100% - 34px' leaves the 'viewsMoreAnchor' its measured 22 + 12 margin).
+     347 is not a taste number, it is the title's own clearance: the band's content box is W-48 and
+     the wrapper's is S = W-163; the title cluster's cap ends at W-544 and the row's right edge sits
+     at W-143, so row + 34px anchor may occupy 347px before the row crosses the title's cap. So the
+     floor can never push the row further into the title than the flat reserve did, and it is 5px
+     wider than the narrow-chrome row measures (342, at 15d-narrow) -- that slack is what keeps the
+     shrink off: a fraction of a pixel over and the ellipsis on '.tabLabel' turns "CHAT" into
+     "CH...", measured in the first cut of this fix with the floor at 341. */
+  max-width: max(min(347px, calc(100% - 34px)), calc(100% - 440px));
+  /* The shell declares 'flex-wrap: wrap' here as well; see 15c for the measured consequence. */
+  flex-wrap: nowrap;
+  min-width: 0;
   margin: 0;
   padding: 0;
   gap: 0;
@@ -1243,6 +1281,17 @@ body header[class*='_header'] [role='tab'] {
   text-transform: uppercase;
   letter-spacing: 0.1em;
   corner-shape: round;
+  /* One line, and the unit is allowed to be the thing that gives (2026-11-11). 'white-space' keeps
+     a bare text label from folding inside a squeezed unit -- the shell's own '.tabLabel' span
+     already declares it, but this rule must not depend on the shell wrapping its label in a span
+     (the skin's mark is absolutely positioned precisely because the label is usually a bare text
+     node). 'min-width: 0' is what lets the flex item shrink below its content: buttons default to
+     'min-width: auto' (= min-content), so without it a squeezed row OVERFLOWS the cap instead of
+     trimming, and the ellipsis the shell puts on '.tabLabel' can never engage. This is the LAST
+     resort -- the row only shrinks once the narrow treatment below has already given up its
+     decoration, and the floor in 15d is sized so that the shipped five units never have to. */
+  white-space: nowrap;
+  min-width: 0;
 }
 /* An inactive unit answers the pointer by previewing the line it will get: the same brand yellow at
    55%, one pixel instead of two. The ACTIVE unit is excluded -- it already carries the full line.
@@ -1351,6 +1400,49 @@ body header[class*='_header'] [role='tab']:nth-of-type(2)::after {
   background-position: 0 2px;
   background-repeat: repeat-x;
   opacity: 0.9;
+}
+
+/* 15d-narrow. When the band cannot host the row at full width, the units give up their DECORATION
+   before their labels.
+
+   The rule the cap in 15d implements is "the row may not eat the title", and every unit carries
+   46px of inline chrome (30 for the mark's column + 16 of label air) against labels of 35-81px --
+   with the five shipped units that is 230px of decoration for 241px of text. Under 912px of
+   wrapper width (band ~1075px, i.e. a ~1355px window with the sidebar out) the full row no longer
+   fits in the space the cap leaves it, and the choice is: ellipsize every label, or drop the
+   marks. The marks are the decoration, the labels are the navigation, so the marks go. Inline
+   padding drops 46 -> 20px, which measures the shipped row at 342px; the floor in 15d (347) is
+   sized just above that, so the five units keep their whole labels from band 1075 down to band 539
+   (wrapper 376 -- the width at which the cap's '100% - 34px' term drops under the row's 342). Below
+   that the cap takes over and the labels ellipsize -- still on one line -- from about the point
+   where the shell's 'visibleViewLimit' has already begun folding views into the "more" menu, so in
+   practice the row is lighter than 342 there anyway.
+
+   Queried on the '_tabs' wrapper, not on the viewport: the wrapper's inline size is the band minus
+   the reserved right cluster, so it tracks the sidebar collapsing and the right pane opening, both
+   of which change the band without changing the window. 925 sits 13px above the measured break
+   point of the FULL row (S = 912.4, from the row's measured 471.55 against 'S - 440'): below it the
+   cap starts to bite, above it the row is untouched and the wide chrome stays. That cushion is
+   deliberate: the row's width is set by its LABELS, and the label font is a settings-owned variable
+   (the skin's stack is declared inside '@layer endfield-skin' precisely so the shell's font
+   settings or 'dsh-font' can take it over), so a different family can measure a few percent wider.
+   Without the cushion that would show up as an ellipsized 'TRAJECTO...' at the very widths this
+   treatment exists to fix.
+
+   What does NOT change here: the 28px unit height, the mark's separator hairline ('::before'),
+   the active line ('border-top') and the hover preview. Only the icon column and the label air
+   move, so the row stays vertically identical to the wide state and the band stays 52px. */
+@container (max-width: 925px) {
+  body header[class*='_header'] [role='tab'] {
+    padding-inline: 10px;
+  }
+  /* 'content: none', not a display hiding: this is the skin's OWN mark, and the guardrail in
+     scripts/verify-client.mjs reserves the one allowed display hiding for the pane-open tab row.
+     Generating no box is also the more precise statement -- there is no icon here, rather than an
+     icon that is hidden. */
+  body header[class*='_header'] [role='tab']::after {
+    content: none;
+  }
 }
 
 /* With the right pane open, the conversation's tab row goes away: the pane brings its own strip and

@@ -593,6 +593,63 @@ await check('decor CSS braces balance', () => {
   return 'the sheet parses block-for-block'
 })
 
+await check('the header unit row keeps one line (no wrap, and a floor as the band narrows)', () => {
+  /**
+   * A presence check, not a layout proof -- the layout is MEASURED by scripts/probe-tabs-narrow.mjs
+   * (a fixture built from the shell's own header CSS; it reproduces the defect on the old rules) and
+   * by verify-header-tabs-live.mjs (the running GUI). It earns its place because four declarations
+   * carry the whole behaviour, none of them is visible at the shipped 1584px window, and a future
+   * edit can drop any one of them without failing anything else:
+   *
+   *   - the shell declares `flex-wrap: wrap` on the '_tabs' wrapper AND on the '[role=tablist]'
+   *     inside it, so the skin must say `nowrap` on both (dropping either one brings the second
+   *     line back, painted below the 52px band because the wrapper is an absolute overlay);
+   *   - the unit itself has to be told `white-space: nowrap` (the shell wraps its label in a span
+   *     that already says so, but this rule must not depend on that) and `min-width: 0` (a flex
+   *     item's default `min-width: auto` makes a squeezed row overflow its cap instead of trimming,
+   *     so the shell's `.tabLabel` ellipsis can never engage);
+   *   - the cap needs a floor: `calc(100% - 440px)` alone shrinks to zero at band 603, so below band
+   *     1075 it squeezes the row for no reason -- measured with the row's own widths;
+   *   - the narrow treatment is what makes the floor enough: it drops the 30px icon column and the
+   *     label air (46px of chrome per unit), which measures the shipped five units at 342px against
+   *     the 347px floor, i.e. whole labels well below the old wrap point.
+   */
+  const ruleBody = (selector) => {
+    const at = decor.indexOf(selector)
+    assert(at >= 0, `rule not found: ${selector}`)
+    const open = decor.indexOf('{', at)
+    const close = decor.indexOf('}', open)
+    assert(open >= 0 && close > open, `unterminated rule: ${selector}`)
+    return decor.slice(open, close)
+  }
+  const wrapper = ruleBody("body header[class*='_header'] [class*='_tabs'] {")
+  assert(/flex-wrap:\s*nowrap/.test(wrapper), "the '_tabs' wrapper must declare flex-wrap: nowrap (the shell declares wrap)")
+  assert(/container-type:\s*inline-size/.test(wrapper), "the '_tabs' wrapper must stay the container the narrow rules query")
+  const tablist = ruleBody("body header[class*='_header'] [role='tablist'] {")
+  assert(/flex-wrap:\s*nowrap/.test(tablist), 'the tablist must declare flex-wrap: nowrap (the shell declares wrap)')
+  assert(/max-width:\s*max\(\s*min\(/.test(tablist),
+    'the tablist cap must be a max(min(...)) expression, i.e. the flat reserve needs a floor')
+  assert(/calc\(100% - 440px\)/.test(tablist), 'the tablist cap must keep the measured 440px reserve as its ceiling')
+  const unit = ruleBody("body header[class*='_header'] [role='tab'] {")
+  assert(/white-space:\s*nowrap/.test(unit), 'the unit must declare white-space: nowrap')
+  assert(/min-width:\s*0/.test(unit), 'the unit must declare min-width: 0 so a squeezed row trims its labels instead of overflowing')
+  // The narrow block: find the at-rule and walk to its matching brace.
+  const containerAt = decor.indexOf('@container')
+  assert(containerAt >= 0, 'the narrow treatment (@container) is missing')
+  const open = decor.indexOf('{', containerAt)
+  let depth = 0
+  let end = -1
+  for (let i = open; i < decor.length; i++) {
+    if (decor[i] === '{') depth++
+    else if (decor[i] === '}' && --depth === 0) { end = i; break }
+  }
+  assert(end > open, 'the @container block is unterminated')
+  const narrow = decor.slice(open, end)
+  assert(/padding-inline:\s*10px/.test(narrow), 'the narrow block must tighten the unit chrome to 10px inline')
+  assert(/content:\s*none/.test(narrow), 'the narrow block must generate no mark (content: none) -- the icon column is not hidden chrome')
+  return 'nowrap on wrapper + row + label, unit min-width 0, cap floor, narrow block drops the mark'
+})
+
 await check('decor only nests rules under body (or the skin own root class)', () => {
   // Split on top-level commas only: `:is(a, b)` contains commas that must not
   // be treated as selector separators.
