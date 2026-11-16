@@ -85,7 +85,9 @@
     "probe:hover-surfaces": "node scripts/probe-hover-surfaces.mjs",
     "probe:tabs": "node scripts/probe-tabs-narrow.mjs",
     "probe:plan-chip": "node scripts/probe-plan-chip.mjs",
-    "verify:header-tabs": "node scripts/verify-header-tabs-live.mjs"
+    "verify:header-tabs": "node scripts/verify-header-tabs-live.mjs",
+    "verify:title-width": "node scripts/verify-title-width.mjs",
+    "probe:title-width": "node scripts/probe-title-width.mjs"
   },
   "keywords": [
     "deepseek-harness",

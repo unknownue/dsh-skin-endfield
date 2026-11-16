@@ -979,13 +979,83 @@ body header[class*='_header'] [class*='_tabs'] > * {
    right of the corner button once the cluster stopped growing. The 480px reserve is units (310)
    + more-anchor (34) + air (16) + control cluster (115) + slack (21) -- what the right side costs
    at the shipped view count. ':has()' cannot measure a sibling's width, so the constant lives
-   here with its derivation rather than being discovered by a reader at debug time. */
+   here with its derivation rather than being discovered by a reader at debug time.
+   This cap is the CHIPS' backstop -- the ancestor-crumb row and every narrow window; the title's
+   own allowance is 15c-quater below. The units figure is the three-unit row it was first measured
+   on: a five-unit row measures 464.7px, and 15c-quater subtracts that measurement itself rather
+   than raising this constant, because raising it would clamp the title earlier at narrow widths. */
 body header[class*='_header'] [class*='titleCluster'] {
   flex: 0 1 auto;
   max-width: calc(100% - 496px);
 }
 body header[class*='_header'] [class*='headerUtilities'] {
   margin-left: auto;
+}
+
+/* 15c-quater. the session title's 220px budget, and the band's spare room above it.
+
+   THE CAP IS THE SHELL'S, NOT THIS SKIN'S. DSH 0.2.2-rc.1 ships the rule
+     .crumb { max-width: 220px; text-overflow: ellipsis; white-space: nowrap;
+              overflow: hidden; display: inline-block; padding: 4px 8px }
+   inside ConversationRoot.module.css (a CSS-module string the plugin injects as its own style
+   element), and the CURRENT title is a span.crumb.crumbCurrent -- a span, so the stock UA's
+   content-box applies and 220px is the TEXT box: the painted chip is 236px. Nothing in the shell
+   makes that cap configurable (audited across every served client bundle of the release: no token,
+   no setting, no storage key, no JS width), so a long title ellipsizes at 220px no matter how much
+   of the row is empty. Measured on a live 0.2.2-rc.1 GUI with the skin loaded (the isolated
+   probe host below): a 302px title showed 220px -- 82px hidden -- while the row still had ~600px
+   of blank space before the view-tab row. The skin is the only side we own, so the fix is here.
+
+   THE FORMULA. The title keeps the shell's 220px as its FLOOR and may take whatever is left before
+   the right-hand furniture: 100cqw is the title row (the shell already declares
+   container-type: inline-size on it -- re-declared below so the formula cannot silently fall back
+   to the viewport if a shell build drops that), and 900px is the measured cost of everything the
+   title's text box may not cross, derived on the running 0.2.2-rc.1 GUI at a 1592px title row:
+       crumb's own padding          8 + 8
+     + titleCluster gap             10
+     + the action-chip cluster      228   (AGENT TEAM / Standard mode / the refresh control)
+     + air                          16
+     + view-tab side               115   (the control-cluster reserve this file puts on '_tabs')
+                                 +  34   (the more-views anchor)
+                                 + 464.7 (a five-unit row, measured live)
+     = 883.7, rounded up to 900 -> the title stops ~16px short of the tab row at five units and
+   ~100px short at the four units this profile ships; a 34-character title that used to clip at
+   220px now renders whole (measured: text box 669px of a 692px budget at a 1592px row).
+
+   WHY NOT max-width: none. That spelling is the tempting one and it is the wrong budget: without
+   this rule the title may grow until the titleCluster cap ('calc(100% - 496px)', 15c) stops the
+   chips, and at five units that cap is ~118px past the view-tab row's left edge -- the chips land
+   on the tab row's opaque band. The 496px reserve is load-bearing for the CHIPS; the title needs its
+   own measured budget, which is what this rule is.
+
+   WHY :only-child. The budget assumes the title owns the crumb line, which is the top-level
+   conversation: the shell renders exactly one crumbSeg there (measured live: 1), and the crumb
+   layer is the nav the shell itself renders. A subagent conversation puts its ancestor sessions in
+   front of the title as extra segments (each its own 220px crumb), so the title no longer owns the
+   line and the shell's cap stays -- the cluster cap governs that row, exactly as before.
+
+   Narrow windows keep today's behaviour to the pixel: below a 1120px title row the formula
+   resolves under 220px and the max() floor hands the shell's cap back, so the title is clipped by
+   the same rules (and by 15c's cluster squeeze below ~1000px) as before this block.
+
+   FAIL-SAFE ACROSS SHELL UPGRADES. The rule sits inside a container query on purpose. 100cqw needs
+   the title row to BE the query container -- the shell's own declaration, re-stated above. If a
+   future shell renames this row's local class, both declarations disappear together, and a bare
+   cqw would silently resolve against the VIEWPORT, i.e. allow the title (viewport - 900) px, some
+   328px more than the row actually has, pushing the chips into the view-tab row. A container query
+   with no eligible container is false, so the rule goes inert instead and the shell's own 220px cap
+   is what renders -- the pre-fix behaviour, never a broken band. Everything else in this block
+   degrades the same way: an unmatched crumb name means the shell keeps its cap. */
+body header[class*='_header'] [class*='titleRow'] {
+  /* The shell's own declaration; re-stated because the title rule below is written in cqw and the
+     query needs a container of a known width. Inline-size containment is safe here: the row's width
+     comes from the header grid's minmax(0,1fr) column, never from its contents. */
+  container-type: inline-size;
+}
+@container (min-width: 0px) {
+  body header[class*='_header'] [class*='crumbs'] > [class*='crumbSeg']:only-child [class*='crumbCurrent'] {
+    max-width: max(220px, calc(100cqw - 900px));
+  }
 }
 
 body header[class*='_header']::after {

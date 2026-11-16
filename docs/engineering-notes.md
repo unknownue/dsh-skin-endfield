@@ -100,13 +100,14 @@ pnpm showcase         # 把皮肤铺到 shell 的 DOM 形状上，输出对照�
 
 ## 验证
 
-`pnpm verify`（`scripts/verify-all.ps1`）按代价从低到高跑，**32 步**（离线 8 + live 24）：
+`pnpm verify`（`scripts/verify-all.ps1`）按代价从低到高跑，**34 步**（离线 9 + live 25）：
 
 | 层 | 脚本 | 证明什么 |
 |----|------|---------|
-| 离线 | `verify-client.mjs` **28** | bundle 契约、89 令牌、装饰层护栏、卸载对称性、**改 Accent 会重铺令牌层**、**跨色相推导都够对比度**、**设置页控件与提交路径**（含页标样式选择与两个印版数值的守卫）、**错误色是红不是品红**、**每条 `_bubble` 规则都必须排除 tooltip**、**横幅 `//` 前缀不落在运行行上** |
+| 离线 | `verify-client.mjs` **29** | bundle 契约、89 令牌、装饰层护栏、卸载对称性、**改 Accent 会重铺令牌层**、**跨色相推导都够对比度**、**设置页控件与提交路径**（含页标样式选择与两个印版数值的守卫）、**错误色是红不是品红**、**每条 `_bubble` 规则都必须排除 tooltip**、**横幅 `//` 前缀不落在运行行上** |
 | 离线 | `verify-host.mjs` **16** | 字体路由 + **印版路由**、路径穿越防护（含**不能跨目录读到研究素材**）、设置命名空间的两侧行为 |
 | 离线 | `verify-settings-parity.mjs` **4** | schema 默认值与浏览器回退值一致（13 个字段） |
+| 离线 | `verify-title-width.mjs` **22** | 顶栏标题的宽度：**外壳的 220px 上限确实存在**（文字盒 220 / 画的 chip 236 / 省略号，且行内空着 1300+px 也照钳）、**皮肤修前与外壳逐像素一致**（归属：不是皮肤的规则）、修后按「标题行宽 − 900px」用满空位且**芯片与视图页签行仍留 ≥8px**、短标题不变、窄窗逐像素不变、祖先面包屑（子代理）退回外壳 220px、**容器丢失时预算失效而不是按视口解算**、下划线仍等于文字盒。页面用**外壳原样 CSS** + **构建产物里的皮肤 CSS**（见「顶栏标题的截断」一节） |
 | 离线 | `make-decal.mjs --check` | 发货印版**每个上色像素 R=G=B**、有 alpha、体积合理 —— "纯灰"是被断言的，不是被假设的 |
 | 离线 | `verify-install.ps1` | profile 能否装载这个包 |
 | 离线 | `smoke-browser.mjs` | 真浏览器里 apply/dispose + 截图 |
@@ -408,6 +409,68 @@ body [data-phase] [data-composer-seat][class] {
 `verify-title-underline-live.mjs`（12 项）把它钉住，其中三条是"看着对、量出来才知道"的：**离分隔线的余量**（< 8px 就报错）、**跟着标题宽度变**（短标题必须给出更窄的线）、以及**线宽恰好等于文字盒**。这条规则如果哪天跑到分隔线上，就会从"标签下的标记"变成"顶栏的第二条边框" —— 这正是那几条断言存在的意义。颜色那几条断言的是**契约**而不是 token 名（是中性灰、等于文字灰 token、不是焦点色、不是 accent、不比标题更重），所以以后换 token 不会假失败。
 
 > 写这条检查时踩到一次自己的假设：最初断言"长标题的线必须比当前更宽"，但**当前那个会话的标题本来就已经被外壳钳在 220px**，线早到上限了，于是它报了一次假失败。改成"在线宽跟着文字盒走、且永不超过文字盒"这个**不变量**之后，两种情况都成立 —— 检查脚本自己也会写错，记在这里免得下次照着旧写法抄。
+
+## 顶栏标题的截断：外壳的 220px 上限，与皮肤给它的一份预算（装饰层 15c-quater）
+
+**症状**：会话标题够长时被截成省略号，**即使顶栏这一行还空着一大截**。实机（1920 窗口、标题行 1592px）量到：标题 302px 的文字只显示 220px（**藏了 82px**），而右侧到视图页签行之间**空着约 598px**。
+
+**先分清归属，再动手**（两条独立审计；报告是一次性的，`tests/out/` 不入库，但 `tests/fixtures/shell-conversation-root-0.2.2-rc.1.css` 是从 asar 逐字取出的**外壳原样 CSS**，入库）：
+
+- 截断是**外壳**的硬编码 CSS，不是皮肤：`ConversationRoot.module.css` 里
+  `.crumb{max-width:220px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;display:inline-block;padding:4px 8px}`。
+  0.2.2-rc.1 的全部 74 个 client bundle 里没有能改它的 token / 设置项 / localStorage key（`titleWidth|crumbWidth|--dsh-title*` 全 0 命中；63 个 `settings.*` i18n key 里没有标题宽度；也没有 JS 给它设宽）。
+- **当前标题是 `<span class="crumb crumbCurrent">`**（`ConversationSessionHeader` 的 JSX：最后一个 crumb 是 span，祖先会话才是 button）。span 走 UA **content-box** ⇒ 220px 钳的是**文字盒**，画出来的 chip 是 **236px**；祖先 button 才是「220 含 padding / 文字 204」。这条差别容易把算术做错：早期 scratch fixture 把当前标题写成 button，量出来 220/220，结论就偏了 16px。
+- 皮肤这边只有两处成本，都**不设上限**：`///` 前缀（实机字体 Noto Sans SC 下 **24.5px** = 20.906 advance + 3.6 margin；字体层赢回 Jost 时 32.8px），与 15c 的 `titleCluster` 上限（`calc(100% - 496px)`，只在窄窗咬，见下）。其它插件（unknownue / docs-workbench / stzbmcp / win-workstation / remote）没有一条规则碰 crumb。
+
+**修法**：给标题一份自己的预算，不动外壳的夹子：
+
+```css
+body header[class*='_header'] [class*='crumbs'] > [class*='crumbSeg']:only-child [class*='crumbCurrent'] {
+  max-width: max(220px, calc(100cqw - 900px));
+}
+```
+
+| 选择 | 理由 |
+|------|------|
+| `100cqw` = `.titleRow` | 外壳本来就给它 `container-type: inline-size`；皮肤**再声明一次**，防止外壳哪天删掉它时 cqw 退回 viewport（那会让预算变成"屏宽 − 900"，宽窗下过头） |
+| 900 = 883.7 取整 | 量出来的"标题文字盒右侧不能再跨过的成本"：crumb 左右内边距 8+8 + cluster 间距 10 + 顶栏动作 chip 簇 228 + 余量 16 + 视图页签侧（本文件给 `_tabs` 的 115 控件预留 + 34 more-anchor + 实测五单元行 464.7）。1592px 行上预算 **692px**：34 字符的真实标题（实测 669px）**完整显示**，五单元行仍留 16px 空气 |
+| 不能用 `max-width: none` | 那样标题会一路顶到 15c 的 496px 夹子；五单元时芯片会压进页签行约 118px —— 那条夹子本来就是为"芯片钻到 band 底下"加的。**496 是给 chip 的保险，标题要自己的预算** |
+| `:only-child` 守卫 | 只有"标题独占面包屑行"（顶层会话，实测量到 1 个 crumbSeg）才放大；子代理会话前面有祖先会话段，保持外壳的 220px（那行由 cluster 夹子管，与修前一致） |
+| `max(220px, …)` 下限 | 窄窗回退：titleRow < 1120px 时公式解算 < 220px，把外壳的上限原样交还 —— 1400px 及以下**每个宽度的文字盒与修前相同**（探针里 before/shipped 两列逐像素相等） |
+
+**验证**：
+
+1. 离线 `pnpm verify:title-width`（**22 项**）：`scripts/title-width-fixture.mjs` 搭页面（**外壳原样 CSS** + **构建产物里的皮肤 CSS** + 按 JSX 还原的 DOM：当前标题是 span；280px 侧栏，于是视口宽度 = 实机的窗口宽度），`scripts/verify-title-width.mjs` 断言五组：外壳 220/236 且行内空 1300+px；修前与外壳完全一致（归属）；修后预算生效 + 芯片与页签行 ≥8px + 短标题不变 + 窄窗逐像素不变 + 祖先段回 220 + 下划线仍等于文字盒；**容器丢失时规则失效、回落到外壳 220px**（防 cqw 退回视口）；最后一条直接读 bundle，防"源码有、产物没有"。
+2. `pnpm probe:title-width` 出 before/after 截图与 JSON（`tests/out/title-width-{before,shipped}.png`、`probe-title-width.json`）。修前：`text=220 clip=true gap=530.4`；修后：`text=692 clip=true gap=58.4`（1920、五单元；gap 变小是因为芯片被标题推到更右，终点由预算决定，因此各宽度恒为 58.4）。
+3. **实机**：本轮新增"隔离 home 的皮肤宿主"量法（下面一节）。在真实 DOM（desktop build，前缀 `an3WzG_`）上读回的结果与离线一致：1920 → `maxWidth 692px / text 692 / rule 692`（五单元 gap 62.7、四单元 146.4）；1800 → 572；1600 → 372；1500 → 272；1400 与 1300 → **220（与修前同值）**。
+4. 桌面版加载的是 client 半：**改完要刷新页面**（打包版没有 DevTools 菜单，可在 DevTools 里 `location.reload()`，或退出托盘应用后 `make dsh-desktop`）；`pnpm watch` + `dsh web` 的 HMR 才是免刷新。
+
+**已知边界**（写给下一次报告）：六单元行（多钉两个视图）时预算只按五单元量，超长标题会把芯片推近页签行（实测 1800 窗口 −21px）；祖先面包屑会话按守卫退回 220px，长标题仍会在那行被夹子截断。两条都是"不再更差"的取舍，真要覆盖需要按实际单元数动态量（这层坚持纯 CSS，不做 observer）。
+
+### DSH 升级时这份预算要花多少力气
+
+改动**全部在皮肤里**（`decor.ts` 一段 CSS + 构建产物），没有 patch 外壳、没有改 profile、没有 host 半改动。它对外壳的依赖按"坏掉时会发生什么"分成三档：
+
+| 外壳未来可能的改动 | 影响 | 要做什么 |
+|------|------|---------|
+| CSS-module hash 前缀变（**每次构建都可能变**：同一 0.2.2-rc.1 的两个 build 已经不同——npm 全局装 `wSkVaW_` / scoop 桌面版 `an3WzG_`） | 无：选择器只认 `[class*='_header']` / `_crumbSeg` / `_crumbCurrent`；本轮已在两个前缀上分别实测 | 无 |
+| 外壳删掉/改名 `.titleRow` 的 `container-type` | 皮肤自己声明了一份；若连类名一起改 → 我们的声明也失配 → `@container` 为假 → **规则整体失效，回落到外壳 220px**（不是错乱布局） | 无（最坏退回旧观感） |
+| 外壳给当前标题换元素或改类名（`crumbCurrent` → 别的名字） | 规则不命中 → 回落 220px | 重新锚定一次选择器 + 跑 verify |
+| 外壳开始渲染 workspace 面包屑（标题前多一段） | `:only-child` 守卫不命中 → **静默退回 220px**——这是最可能的退化 | 把祖先段的宽度并入预算（或换一种量法：仍可用 `:has()` 数段数，但拿不到宽度） |
+| 外壳改顶栏尺寸：右侧 padding / more-anchor / 单元行宽度 / 动作 chip / crumb padding | 900 是标定值，新值下标题会多留或少留几十 px；**少留那侧才会让芯片贴近页签行** | 用「隔离 home 皮肤宿主」重测一次、改常数：**约 10 分钟** |
+| 外壳自己也把 220 改成弹性（上游修复这个 bug） | 我们的预算（行宽 − 900）可能比外壳的新行为更窄 | **删掉 15c-quater 这段**（一行删除），别让皮肤反而限制标题 |
+| 外壳彻底换掉 CSS-module 命名（不再 `*_local`） | 不止这条：整张皮肤所有 `[class*='_…']` 锚点一起失效 | 皮肤整体升级，与本条无关的系统性风险 |
+
+**升级时的检查顺序**：① `pnpm verify:title-width`（离线；确认规则与契约还在，它 pinned 的是 0.2.2-rc.1 的外壳 CSS，所以**测不出外壳新版的尺寸变化**）；② 起一次隔离宿主（下面一节的命令）跑真实 DOM 的读数，和本节的 692/572/372/272/220 对一眼；③ 数字偏移就按上表重标定 900，或按新 DOM 改选择器。
+
+### 实机测量：隔离 home 的皮肤宿主（打包版没有 DevTools 端口）
+
+桌面版把参数写死成 `--no-open --host 127.0.0.1 --port 0`（URL 带 token 经 IPC 进窗口），不暴露 CDP 端口；15080 的 `dsh web` 加载的是 `web` profile（**没有皮肤**）。所以"带皮肤的真实 DOM"要另起一个**一次性实例**，只动它自己的 home：
+
+1. `C:\Users\duzihui\.dsh-skin-probe`：`profiles\probe\package.json` 只挂 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app` + `dsh-skin-endfield`；`node_modules` 用 junction 指向 desktop profile 的（`link:` 依赖照旧解析）；`sessions\` 放一份会话**副本**（不要动 `~/.dsh` 里的原件）。
+2. 用 **scoop app 自己的 CLI** 起，才和桌面版同一个 build（class hash 前缀 `an3WzG_`；PATH 上的 `dsh` 是 npm 全局安装、前缀 `wSkVaW_`，规则相同但别混用）：`$env:DSH_HOME='...\.dsh-skin-probe'; & '...\deepseek-harness-pre\current\resources\runtime\cli\bin\dsh.cmd' probe --no-open --host 127.0.0.1 --port 15099`。注意 `dsh web --profile probe` 会被拒（"select a profile only once"）—— profile 是子命令位置上的参数。端口取 15099（本机 <15001 会被 winnat 抓走）。
+3. 用 `scripts/cdp-pipe.mjs` 的 `connectCdp({ browser: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' })` 连打印出来的带 token URL，点开副本会话即可量真实 DOM / 真实字体；**量完 kill 宿主**，15099 释放。
+4. 这个实例加载的是 `link:` 的当前 checkout，所以 **`pnpm build` 之后新开页面就能量到新产物**，不需要重启宿主 —— 本轮"修后实机"就是这样确认的。
 
 ## diff 的颜色：绿/红不能被 accent 改掉（palette 的 success 族）
 
@@ -894,7 +957,7 @@ pnpm decal:check      # 断言每张已发货的图：上色像素 R=G=B、有 a
 
 修法：走令牌层。`endfieldTokens` 里加一条 `'--dsw-mask-blur': { light: MASK_BLUR, dark: MASK_BLUR }`（`MASK_BLUR = 'blur(12px)'`）。为什么不是写一条 `body { --dsw-mask-blur: blur(12px) }` 的样式表规则：外壳的 theme presenter 把 override 令牌作为**内联**自定义属性写在 `<body>` 上（`dsh-client-ui-layout` 的 `ThemePresenter.apply`），内联声明直接压过样式表里的 `body { --dsw-mask-blur: none }` —— 不需要 `!important`，也不赌两张样式表的先后（字体那一节正是赌顺序吃过亏）。值取 12px：外壳自己的菜单材质是 `blur(40px) saturate(150%)`，对整屏遮罩太重；0.1.x 的原值 2px 落在这块 4% 洗色上几乎看不出来。
 
-影响面是所有读该 token 的面：设置模态、`Modal`、图片灯箱、账号欢迎页，以及 `dsh-ui-width` / `dsh-workspace-enhancement` 这些第三方弹层的遮罩（它们读的是同一个 token，没有各自的硬编码，所以一起被修好）。
+影响面是所有读该 token 的面：设置模态、`Modal`、图片灯箱、账号欢迎页，以及 `dsh-ui-width` 之类第三方弹层的遮罩（它们读的是同一个 token，没有各自的硬编码，所以一起被修好）。
 
 验证：`pnpm run verify:mask-blur`（live 层，需要运行中的 `dsh web`，已接入 `verify-all`）。7 条断言里有两条互不替代：令牌内联在 `<body>` 上并解析为 `blur(12px)`、设置遮罩的计算值同值 —— 这是"写对了"；把这一层**抽出来做对照**（同一份 4% 压暗、`backdrop-filter` 变回 `none`）再比较像素 —— 遮罩下方铺一层 1px 黑白条纹，模糊态每像素平均 |Δlum| **0.836**、抽出后 **245**（边缘能量被抹平 99.7%），这是"画出来了"。截图留在 `tests/out/mask-blur-settings{,-none}.png` 与两张条纹图。
 

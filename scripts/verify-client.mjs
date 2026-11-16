@@ -633,9 +633,11 @@ await check('the header unit row keeps one line (no wrap, and a floor as the ban
   const unit = ruleBody("body header[class*='_header'] [role='tab'] {")
   assert(/white-space:\s*nowrap/.test(unit), 'the unit must declare white-space: nowrap')
   assert(/min-width:\s*0/.test(unit), 'the unit must declare min-width: 0 so a squeezed row trims its labels instead of overflowing')
-  // The narrow block: find the at-rule and walk to its matching brace.
-  const containerAt = decor.indexOf('@container')
-  assert(containerAt >= 0, 'the narrow treatment (@container) is missing')
+  // The narrow block: find the at-rule and walk to its matching brace. Keyed on the condition, not
+  // on "the first @container": decor 15c-quater wraps the title budget in its own container query
+  // (fail-safe for the cqw measurement), so "first @container" is no longer this block.
+  const containerAt = decor.indexOf('@container (max-width: 925px)')
+  assert(containerAt >= 0, 'the narrow treatment (@container (max-width: 925px)) is missing')
   const open = decor.indexOf('{', containerAt)
   let depth = 0
   let end = -1
