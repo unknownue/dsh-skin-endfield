@@ -269,17 +269,21 @@ export function endfieldTokens(settings: SkinSettings): ThemeTokenOverrides {
     // ── chrome ──────────────────────────────────────────────────────────────
     '--dsw-alias-scrollbar-bg-l1': { light: 'rgba(25,25,25,0.18)', dark: 'rgba(217,217,217,0.20)' },
     '--dsw-alias-scrollbar-bg-l2': { light: 'rgba(25,25,25,0.12)', dark: 'rgba(217,217,217,0.14)' },
-    // The scrollbar hover follows the focus outline, not the brand: it is the
-    // skin's own "you are touching this" signal. Light mode keeps the neutral
-    // step it always had — the accent is only loud enough for this on a dark
-    // surface, which is why the two columns differ here.
+    // Scrollbars are chrome, not state, so both columns stay NEUTRAL and the
+    // tint never touches them. The hover step is the next alpha of the same ink
+    // — 0.20/0.14 → 0.32/0.24 over the dark canvas, 0.18/0.12 → 0.32/0.24 over
+    // white — so a bar that lights up reads as the same object, one notch
+    // brighter. (An earlier revision painted the dark hover with the tint,
+    // which made a scrollbar look like a selection.) The tint keeps its own
+    // job: the focus outline and the active-row bar, where it means "this one
+    // is in hand".
     '--dsw-alias-scrollbar-hover-l1': {
       light: 'rgba(25,25,25,0.32)',
-      dark: `rgba(${rgbTriple(hexToRgb(settings.tint))}, 0.55)`,
+      dark: 'rgba(217,217,217,0.32)',
     },
     '--dsw-alias-scrollbar-hover-l2': {
       light: 'rgba(25,25,25,0.24)',
-      dark: `rgba(${rgbTriple(hexToRgb(settings.tint))}, 0.40)`,
+      dark: 'rgba(217,217,217,0.24)',
     },
     '--dsw-alias-toast-bg': { light: '#FFFFFF', dark: '#35373C' },
     // Tooltips keep dark ink in BOTH appearances. The label tokens are light-on-dark

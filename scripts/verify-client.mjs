@@ -95,6 +95,40 @@ const documentStub = {
   createElement: (tag) => new StubElement(tag),
   querySelector: () => null,
   querySelectorAll: () => [],
+  /**
+   * The listeners the bundle installs. Recorded rather than dropped so the
+   * sidebar scrollbar controller can be driven the way a real document drives
+   * it (`scroll` in the capture phase, `pointermove`, `pointerleave`), and so a
+   * dispose can be proven to take them away.
+   */
+  listeners: new Map(),
+  addEventListener(type, handler) {
+    if (!documentStub.listeners.has(type)) documentStub.listeners.set(type, new Set())
+    documentStub.listeners.get(type).add(handler)
+  },
+  removeEventListener(type, handler) {
+    documentStub.listeners.get(type)?.delete(handler)
+  },
+}
+
+/**
+ * A stand-in for the shell's sidebar viewport element.
+ *
+ * Only what the reveal controller reads: the attribute set, `isConnected` (the
+ * controller caches a live node), and a box whose right edge is the bar's strip
+ * (`rect.right` 277 with the controller's 12px strip means x 265..280).
+ */
+function fakeViewport() {
+  const attributes = new Set()
+  return {
+    isConnected: true,
+    offsetWidth: 280,
+    clientWidth: 275,
+    getBoundingClientRect: () => ({ top: 100, bottom: 900, left: 0, right: 277, width: 277, height: 800 }),
+    setAttribute: (name) => { attributes.add(name) },
+    removeAttribute: (name) => { attributes.delete(name) },
+    hasAttribute: (name) => attributes.has(name),
+  }
 }
 /**
  * The skin writes its settings to CSS custom properties on `documentElement`
@@ -271,6 +305,48 @@ await check('endfield anchors are present (signal yellow + dark canvas)', () => 
   // be darkened for contrast on white.
   assert(tokens['--dsw-alias-brand-primary']?.light !== '#FFFA00', 'brand-primary light is the raw yellow — contrast will fail on white')
   return 'yellow/dark anchors verified; accent family derived on business-*, light column differentiated'
+})
+
+/**
+ * Scrollbars stay neutral gray.
+ *
+ * The skin has exactly one chromatic signal — the tint, chartreuse by default
+ * and a setting — and it belongs to the focus outline and the active row, where
+ * it means "this one is in hand". A scrollbar is chrome: the dark hover pair
+ * once carried the tint, which made a bar that lit up read as a selected state.
+ */
+await check('the scrollbar family is neutral gray in both schemes', () => {
+  const tokens = overrideCalls[0].tokens
+  const family = Object.entries(tokens).filter(([name]) => name.startsWith('--dsw-alias-scrollbar-'))
+  assert(family.length === 4, `expected the four scrollbar tokens, got: ${family.map(([name]) => name).join(', ')}`)
+  const parse = (value) => {
+    const text = String(value).trim()
+    const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(text)
+    if (fn !== null) return { rgb: [Number(fn[1]), Number(fn[2]), Number(fn[3])], alpha: fn[4] === undefined ? 1 : Number(fn[4]) }
+    const hex = /^#([0-9a-f]{6})$/i.exec(text)
+    if (hex === null) return null
+    return { rgb: [0, 2, 4].map((at) => parseInt(hex[1].slice(at, at + 2), 16)), alpha: 1 }
+  }
+  const parsed = new Map()
+  for (const [name, pair] of family) {
+    for (const mode of ['light', 'dark']) {
+      const value = parse(pair[mode])
+      assert(value !== null, `${name}.${mode} is not a plain colour: ${pair[mode]}`)
+      const [r, g, b] = value.rgb
+      assert(r === g && g === b, `${name}.${mode} is chromatic, not neutral gray: ${pair[mode]}`)
+      parsed.set(`${name}.${mode}`, value)
+    }
+  }
+  // Hover must be the next alpha of the same ink, not a different ink.
+  for (const level of ['l1', 'l2']) {
+    for (const mode of ['light', 'dark']) {
+      const rest = parsed.get(`--dsw-alias-scrollbar-bg-${level}.${mode}`)
+      const hover = parsed.get(`--dsw-alias-scrollbar-hover-${level}.${mode}`)
+      assert(hover.alpha > rest.alpha,
+        `--dsw-alias-scrollbar-hover-${level}.${mode} is not a hover step (alpha ${hover.alpha} <= ${rest.alpha})`)
+    }
+  }
+  return 'four neutral pairs; hover is the next alpha of the same ink'
 })
 
 /**
@@ -513,6 +589,109 @@ await check('every bubble rule excludes the shell tooltip', () => {
 await check('decor does not fight the theme with !important', () => {
   assert(!/!important/i.test(decor), 'decor.css uses !important')
   return 'no !important'
+})
+
+/**
+ * The sidebar column draws its own bar.
+ *
+ * The shell suppresses it on purpose -- `scrollbar-width: none`, a
+ * `display: none` on the viewport's `::-webkit-scrollbar`, and `.quietBars`
+ * rebinding the thumb to transparent while the pointer is outside the column --
+ * so this is one of the few places the skin deliberately reverses a shell
+ * decision. Both halves are silent failures if lost: the column still scrolls,
+ * nothing throws, and no other check reads the column's scrollbar.
+ */
+await check('the sidebar column draws its own bar (the shell suppresses it)', () => {
+  const sheet = styles.map((s) => s.textContent ?? '').join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const port = rules.filter((m) => /data-sidebar-scrollport/.test(m[1]))
+  assert(port.length === 3, `expected the rest rule, its ::-webkit-scrollbar rule and the reveal rule, found ${port.length}`)
+  const [viewport, bar, reveal] = port
+  const hooks = (selector) => (selector.match(/\[[^\]]*\]/g) ?? []).length
+  assert(/scrollbar-width\s*:\s*auto/.test(viewport[2]), 'the viewport must restore scrollbar-width: auto')
+  assert(
+    /--dsh-scrollbar-thumb\s*:\s*transparent/.test(viewport[2]),
+    'the rest state must be ink-free: the bar is revealed on demand, not painted permanently',
+  )
+  assert(/display\s*:\s*block/.test(bar[2]), 'the viewport ::-webkit-scrollbar must be shown again')
+  // The shell's selector is `.root:not(.collapsed) .scrollArea` = (0,3,0), so the
+  // rest rule has to carry at least three class-level hooks to win without
+  // !important (this sheet has none); `body` then breaks the tie.
+  assert(hooks(viewport[1]) >= 3, `the rest rule must out-specify (0,3,0), got ${hooks(viewport[1])} hook(s): ${viewport[1].trim()}`)
+  // The reveal swaps a token back ON, so it must out-weigh the rest rule, not
+  // merely follow it: same three hooks plus the state attribute(s) in :is().
+  assert(hooks(reveal[1]) > hooks(viewport[1]),
+    `the reveal rule must out-weigh the rest rule: ${reveal[1].trim()}`)
+  assert(/data-endfield-bar-hover/.test(reveal[1]) && /data-endfield-scrolling/.test(reveal[1]),
+    'the reveal must key on both conditions: pointer on the bar strip, and scrolling')
+  assert(/--dsh-scrollbar-thumb\s*:\s*var\(--dsw-alias-scrollbar-bg-l1\)/.test(reveal[2]),
+    'the reveal must paint the l1 pair')
+  return 'rest ink-free, reveal on strip-or-scroll, (0,4,1)'
+})
+
+/**
+ * The reveal controller (sidebar-scrollbar.ts), driven through the recorded
+ * document listeners.
+ *
+ * Section 9a is only ink; the two conditions that turn it on are logic, and
+ * both are silent failures: a missing listener or a stuck attribute leaves a
+ * bar that never appears, or one that never goes away, with nothing throwing.
+ */
+await check('scrolling the column reveals its bar, and the reveal lingers out', async () => {
+  const viewport = fakeViewport()
+  const fire = (type, event) => { for (const handler of documentStub.listeners.get(type) ?? []) handler(event) }
+  fire('scroll', { target: { closest: (selector) => (selector === '[data-sidebar-scrollport]' ? viewport : null) } })
+  assert(viewport.hasAttribute('data-endfield-scrolling'), 'a scroll inside the column did not reveal the bar')
+  fire('scroll', { target: { closest: () => null } })
+  assert(viewport.hasAttribute('data-endfield-scrolling'), 'an unrelated scroller cleared the reveal')
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  assert(!viewport.hasAttribute('data-endfield-scrolling'), 'the reveal never lingered out')
+  return 'marked on scroll, cleared after the linger'
+})
+
+await check('the bar reveals on its strip only, and only beside the viewport', () => {
+  const viewport = fakeViewport()
+  const previous = documentStub.querySelector
+  documentStub.querySelector = () => viewport
+  const fire = (type, event) => { for (const handler of documentStub.listeners.get(type) ?? []) handler(event) }
+  try {
+    fire('pointermove', { clientX: 270, clientY: 400 })
+    assert(viewport.hasAttribute('data-endfield-bar-hover'), 'the pointer on the bar strip did not reveal it')
+    fire('pointermove', { clientX: 120, clientY: 400 })
+    assert(!viewport.hasAttribute('data-endfield-bar-hover'), 'the reveal survived the pointer leaving the strip')
+    fire('pointermove', { clientX: 270, clientY: 20 })
+    assert(!viewport.hasAttribute('data-endfield-bar-hover'), 'the reveal fired above the viewport, on the logo row')
+    fire('pointerleave', {})
+    return 'strip only, viewport only'
+  } finally {
+    documentStub.querySelector = previous
+  }
+})
+
+await check('the sidebar reveal controller disposes cleanly', () => {
+  const entry = effects.find((effect) => /sidebar scrollbar reveal/.test(effect.label))
+  assert(entry !== undefined && typeof entry.disposer === 'function', 'the reveal controller was not installed')
+  const viewport = fakeViewport()
+  for (const handler of documentStub.listeners.get('scroll') ?? []) {
+    handler({ target: { closest: (selector) => (selector === '[data-sidebar-scrollport]' ? viewport : null) } })
+  }
+  assert(viewport.hasAttribute('data-endfield-scrolling'), 'scroll did not mark the viewport before dispose')
+  entry.disposer()
+  assert(!viewport.hasAttribute('data-endfield-scrolling'), 'dispose left the reveal attribute behind')
+  for (const type of ['scroll', 'pointermove', 'pointerleave']) {
+    assert((documentStub.listeners.get(type) ?? new Set()).size === 0, `dispose left a ${type} listener behind`)
+  }
+  return 'listeners and attributes removed'
+})
+
+await check('the skin leaves the shell scrollbar width contract alone', () => {
+  const sheet = styles.map((s) => s.textContent ?? '').join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  assert(
+    !/--dsh-scrollbar-width\s*:/.test(sheet),
+    'decor.css re-declares --dsh-scrollbar-width; shell surfaces do arithmetic on it '
+    + '(the workspace list padding-right goes negative and is dropped)',
+  )
+  return 'width stays the shell 5px'
 })
 
 // The tool-block banner prefix is a LABEL treatment, so it belongs on the banner

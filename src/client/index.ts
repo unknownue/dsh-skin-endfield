@@ -29,6 +29,7 @@ import { endfieldDecor } from './decor.ts'
 import { endfieldFontFace, endfieldGlobals } from './palette.ts'
 import { applySkinSettings, clearSkinSettings } from './settings-apply.ts'
 import { createSkinSection } from './settings-page.ts'
+import { installSidebarBarReveal } from './sidebar-scrollbar.ts'
 
 export const name = 'dsh-skin-endfield'
 
@@ -66,6 +67,11 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => injectStyle('fonts.css', endfieldFontFace), `${PLUGIN_ID}: fonts`)
   ctx.effect(() => injectStyle('globals.css', endfieldGlobals), `${PLUGIN_ID}: globals`)
   ctx.effect(() => injectStyle('decor.css', endfieldDecor), `${PLUGIN_ID}: decor`)
+
+  // Section 9a re-enables the sidebar column's bar; this decides WHEN it is
+  // painted (pointer on the bar's strip, or scrolling plus a linger). It adds no
+  // DOM: one attribute per state on the viewport the shell already renders.
+  ctx.effect(() => installSidebarBarReveal(), `${PLUGIN_ID}: sidebar scrollbar reveal`)
 
   // Durable settings -> theme token layer + CSS variables, then the page that
   // edits them.

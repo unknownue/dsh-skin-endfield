@@ -279,9 +279,14 @@ body :not(pre) > code {
 }
 
 /* ── 9. scrollbars: thin, squared, signal yellow on hover ──────────────── */
-body, body * {
-  --dsh-scrollbar-width: 10px;
-}
+/* The width stays the shell's own 5px. --dsh-scrollbar-width is a layout
+   contract, not a style value: shell surfaces do arithmetic with it to sit
+   beside the bar -- the closest is the workspace list's
+   padding-right: calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px)
+   -- so re-declaring it moves their geometry instead of the bar's look. An
+   earlier revision set it to 10px; measured in a fixture against the shipped
+   rules, that padding then computes to -4px and is dropped (rendered 0)
+   where 5px gives the intended 1px, and every reserved gutter grows with it. */
 body ::-webkit-scrollbar {
   width: var(--dsh-scrollbar-width);
   height: var(--dsh-scrollbar-width);
@@ -293,6 +298,49 @@ body ::-webkit-scrollbar-thumb {
   body, body * {
     scrollbar-width: thin;
   }
+}
+
+/* ── 9a. the sidebar column's own bar ─────────────────────────────────── */
+/* The column viewport is the one scroller the shell deliberately keeps
+   bar-less: expanded, SidebarRoot.module.css switches it off twice (its
+   scrollbar-width, and its ::-webkit-scrollbar pseudo-element), and .quietBars
+   rebinds the thumb to transparent whenever the pointer is outside the column
+   -- so a tall sidebar scrolls its navigation away with nothing to grab. That
+   is a defensible call for the shell's own chrome; this layer's call is that the
+   bar should exist, and answer the pointer that comes looking for it.
+
+   Both overrides have to out-specify the shell's
+   .root:not(.collapsed) .scrollArea rule (0,3,0), and this sheet does not
+   escalate by importance, so the weight comes from the selector itself. The
+   hook is the shell's own data-sidebar-scrollport attribute (set only on the
+   expanded viewport), plus the scrollArea class fragment and the same :not()
+   the shell's selector carries; that lands on (0,3,1) and wins by one element.
+
+   The thumb pair is rebound on the VIEWPORT, not on .root: a custom property
+   declared on an element beats the one inherited from an ancestor whatever the
+   selectors' weights, so this one declaration reaches the whole column -- the
+   session list's own bar included. The REST state is ink-free on purpose:
+   keeping the bar's geometry and hit target while painting nothing is what makes
+   reveal-on-demand possible without a layout change, and sidebar-scrollbar.ts
+   owns the reveal (pointer on the strip, or scrolling plus one linger window).
+   When revealed it takes the l1 pair rather than the l2 pair SidebarRoot picked
+   for this surface: l2 is the elevated, transient value and this skin keeps it
+   low (0.14 alpha), which suits a bar shown on demand and is too faint for one
+   that is always there. Hover is unchanged: the tint, like every other bar. */
+body [data-sidebar-scrollport][class*='scrollArea']:not([class*='collapsed']) {
+  scrollbar-width: auto;
+  --dsh-scrollbar-thumb: transparent;
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l1);
+}
+body [data-sidebar-scrollport][class*='scrollArea']:not([class*='collapsed'])::-webkit-scrollbar {
+  display: block;
+}
+/* Revealed: the pointer is on the bar's strip, or the column (or its session
+   list) scrolled within the linger window. The attribute hook inside :is() is
+   also what lifts this rule above the ink-free one above -- (0,4,1) against
+   (0,3,1) -- so the thumb token can be swapped back on. */
+body [data-sidebar-scrollport][class*='scrollArea']:not([class*='collapsed']):is([data-endfield-bar-hover], [data-endfield-scrolling]) {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l1);
 }
 
 /* ── 10. tags / badges ─────────────────────────────────────────────────── */
